@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NZ Paragliding (OpenFreeMap + PGE)</title>
+
+  <!-- MapLibre GL -->
+  <link href="https://unpkg.com/maplibre-gl@5.7.2/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@5.7.2/dist/maplibre-gl.js"></script>
+
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .legend { position: absolute; top: 10px; left: 10px; background: white; padding: 8px 10px;
+              border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.2); font-family: system-ui, sans-serif; }
+    .float { position: absolute; top: 10px; right: 10px; background: white; padding: 8px 10px;
+             border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.2); font-family: system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="legend">
+    <label><input type="checkbox" id="pgeToggle" checked> PGE Sites</label>
+    <label><input type="checkbox" id="sitesToggle" checked> Local Sites</label>
+  </div>
+  <div class="float mono" id="wxBox">Wind: —</div>
+
+  <script>
+    // 1) OpenFreeMap style (no API key needed)
+    // Docs show using this style URL with MapLibre directly:
+    // https://tiles.openfreemap.org/styles/liberty
+    // Ref: OpenFreeMap Quick Start.
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://tiles.openfreemap.org/styles/liberty', // OpenFreeMap style
+      center: [171.5, -41], // NZ
+      zoom: 5
+    });
+
+    // Optional: add a small custom attribution for PGE + OSM/OpenFreeMap
+    map.addControl(new maplibregl.AttributionControl({
+      compact: true,
+      customAttribution: [
+        'Site data © ParaglidingEarth (CC BY-SA 3.0)',
+        '© OpenFreeMap | © OpenMapTiles | © OpenStreetMap contributors'
+      ]
+    }));
+
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    async function updateWx() {
+      const c = map.getCenter();
+      try {
+        const r = await fetch(`/api/wx?lat=${c.lat}&lon=${c.lng}`);
+        const j = await r.json();
+        if (j.hourly) {
+          const i = 0;
+          const spd = j.hourly.wind_speed_10m[i];
+          const dir = j.hourly.wind_direction_10m[i];
+          const gst = j.hourly.wind_gusts_10m[i];
+          document.getElementById('wxBox').textContent =
+            `Wind: ${Math.round(spd)}kt (G ${Math.round(gst)}) @ ${Math.round(dir)}°`;
+        }
+      } catch (e) {}
+    }
+
+    map.on('load', async () => {
+      // 2) Local curated sites
+      const local = await fetch('/api/sites').then(r => r.json());
+      const localFC = {
+        type: 'FeatureCollection',
+        features: local
+          .filter(s => s.lat != null && s.lon != null)
+          .map(s => ({ type:'Feature', geometry:{type:'Point', coordinates:[s.lon, s.lat]}, properties:s }))
+      };
+      map.addSource('local-sites', { type: 'geojson', data: localFC });
+      map.addLayer({ id: 'local-sites-circle', type: 'circle', source: 'local-sites',
+        paint: { 'circle-radius': 5, 'circle-color': '#D9534F' } });
+
+      // 3) ParaglidingEarth sites (NZ bbox)
+      async function loadPGE() {
+        const bbox = { south: -47.5, north: -34.0, west: 165.0, east: 179.5 };
+        const qs = new URLSearchParams(bbox).toString();
+        const res = await fetch(`/api/pge/bbox?${qs}&detail=true`);
+        const sites = await res.json();
+        const fc = {
+          type: 'FeatureCollection',
+          features: (sites.sites || [])
+            .filter(s => s.lat != null && s.lon != null)
+            .map(s => ({ type:'Feature', geometry:{type:'Point', coordinates:[s.lon, s.lat]}, properties:s }))
+        };
+        map.addSource('pge-sites', { type: 'geojson', data: fc });
+        map.addLayer({ id: 'pge-sites-circle', type: 'circle', source: 'pge-sites',
+          paint: { 'circle-radius': 4, 'circle-color': '#2459A6' } });
+
+        map.on('click','pge-sites-circle', (e) => {
+          const p = e.features[0].properties;
+          const props = typeof p === 'string' ? JSON.parse(p) : p;
+          new maplibregl.Popup()
+            .setLngLat(e.lngLat)
+            .setHTML(`
+              <div style="font-family:system-ui;">
+                <strong>${props.name || 'Site'}</strong><br/>
+                Alt: ${props.altitude_m ?? '–'} m<br/>
+                <a href="${props.source_url}" target="_blank">View on ParaglidingEarth</a>
+              </div>
+            `).addTo(map);
+        });
+      }
+      await loadPGE();
+
+      // 4) Layer toggles
+      document.getElementById('pgeToggle').addEventListener('change', (ev) => {
+        const v = ev.target.checked ? 'visible' : 'none';
+        map.setLayoutProperty('pge-sites-circle', 'visibility', v);
+      });
+      document.getElementById('sitesToggle').addEventListener('change', (ev) => {
+        const v = ev.target.checked ? 'visible' : 'none';
+        map.setLayoutProperty('local-sites-circle', 'visibility', v);
+      });
+
+      await updateWx();
+    });
+
+    map.on('moveend', updateWx);
+  </script>
+</body>
+</html>

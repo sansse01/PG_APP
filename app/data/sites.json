@@ -1,0 +1,16 @@
+[
+  {
+    "id": "coronet-peak-launch",
+    "name": "Coronet Peak (Launch)",
+    "type": "launch",
+    "club": "Southern Hang Gliding & Paragliding Club",
+    "lat": -44.9385,
+    "lon": 168.7383,
+    "wind_dir_min": 270,
+    "wind_dir_max": 340,
+    "wind_min_kts": 4,
+    "wind_max_kts": 18,
+    "altitude_m": 1129,
+    "notes": "Queenstown staple. Respect site rules and tandem ops."
+  }
+]
